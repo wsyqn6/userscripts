@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         知乎净化
 // @namespace    https://github.com/wsyqn6/userscripts
-// @version      3.14
+// @version      3.15
 // @description  宽屏布局与玻璃顶栏、7 种护眼主题、广告与商品卡屏蔽、导航精简、回到顶部、大图查看器左右键/按钮翻图、未展开显示回答时间、长列表性能优化、图片屏蔽（定宽占位胶囊，折叠与评论区同一套）、标签页标题低调化
 // @author       wsyqn6
 // @match        *://www.zhihu.com/*
@@ -95,8 +95,8 @@ div.CommentContent,.CommentItemV2 .UserLink-link{color:var(--tx)!important}
 .ContentItem-actions,[class*="ContentItem-actions"],.AnswerItem-toolbar{position:static!important;bottom:auto!important;z-index:auto!important}
 /* 回答选中状态下边框修复 */
 .AnswerItem.is-selected{border-bottom-width:2px!important;border-bottom-style:solid!important;border-bottom-color:var(--ac)!important}
-/* 自定义发布时间 */
-.custom-publish-time{font-size:13px;color:var(--ac)!important;margin-top:4px;margin-bottom:8px;padding:4px 0;border-bottom:1px solid var(--bd)!important;display:block;clear:both}
+/* 自定义发布时间：不插 DOM 节点，answers 卡由 React 管理，属性 + ::before 不参与子节点对账 */
+.AnswerItem[data-zhihu-time]::before{content:attr(data-zhihu-time);font-size:13px;color:var(--ac)!important;margin-top:4px;margin-bottom:8px;padding:4px 0;border-bottom:1px solid var(--bd)!important;display:block;clear:both}
 /* 文章标签 */
 .article-tag{display:inline-block;margin-left:8px;padding:1px 6px;font-size:11px;font-weight:500;color:var(--lk)!important;background:var(--hl)!important;border-radius:3px;vertical-align:middle}
 /* 主题切换器 */
@@ -249,6 +249,9 @@ html[data-hide-ecommerce] [class*="ecommerce-ad"]{display:none!important}
 html[data-hide-ecommerce] [data-zhihu-empty]{display:none!important}
 /* 内容被剥空的外壳（广告已删、图已藏、空推荐位）：与开关无关，一律隐藏 */
 [data-zhihu-blank]{display:none!important}
+/* 广告与空推荐位：只打标隐藏，绝不删节点。这些节点归知乎 React 管理，
+   外部 remove 后站点再卸载/重排会抛 removeChild NotFoundError，整页崩溃 */
+[data-zhihu-ad]{display:none!important}
 /* 问题页宽屏修复：清除 hash 容器宽度限制 */
 .App-main{width:100%!important;max-width:none!important}
 .QuestionPage{width:100%!important;max-width:1400px!important;margin:0 auto!important}
@@ -717,18 +720,16 @@ const answerId = item => {
 };
 
 // 渲染态的真实文案；展开态 DOM 才有
+// 只写属性，由 CSS ::before 显示：往 React 管理的答案卡里插节点，会在排序/虚拟列表
+// 重渲染时与站点对账冲突，问题页表现为整页崩溃
+const TIME_ATTR = 'data-zhihu-time';
+
 const renderTime = (item, c, u) => {
     let str = '';
     if (c) str = `发布于 ${formatTime(c)}`;
     if (u && (!c || u - c > 60)) str += `${c ? ' · ' : ''}编辑于 ${formatTime(u)}`;
     if (!str) return;
-    let div = item.querySelector('.custom-publish-time');
-    if (!div) {
-        div = document.createElement('div');
-        div.className = 'custom-publish-time';
-        item.prepend(div);
-    }
-    if (div.textContent !== str) div.textContent = str;
+    if (item.getAttribute(TIME_ATTR) !== str) item.setAttribute(TIME_ATTR, str);
 };
 
 // 展开态直接从 DOM 取，取到就进缓存，收起后可以照着重绘
@@ -827,6 +828,8 @@ const addArticleTag = item => {
 
 // ==================== 收起回答 ====================
 const collapseItem = item => {
+    // 已折叠的不点：折叠态按钮里也可能留着「收起」文案，空点会白白触发站点重渲染
+    if (item.querySelector('.RichContent.is-collapsed')) return;
     const btn = item.querySelector('.ContentItem-rightButton');
     if (!btn) return;
     const text = btn.querySelector('.RichContent-collapsedText');
@@ -836,8 +839,14 @@ const collapseItem = item => {
 const collapseAnswers = () => {
     // 收起会让知乎删掉时间节点，先把展开态读到的时间存进缓存，收起后照着重绘
     scanCards();
-    document.querySelectorAll('.AnswerItem').forEach(collapseItem);
-    setTimeout(() => scanCards(), 600);
+    // 分批点：一次 click 同步触发站点重渲染，排序后整页几百个一起点会顶死渲染进程
+    const items = [...document.querySelectorAll('.AnswerItem')];
+    const step = () => {
+        items.splice(0, 20).forEach(collapseItem);
+        if (items.length) return setTimeout(step, 50);
+        setTimeout(() => scanCards(), 300);
+    };
+    step();
 };
 
 // ==================== 卡片管线 ====================
@@ -940,15 +949,24 @@ const scanCards = (root = document) => {
     markImages(root);
 };
 
-// 广告与空推荐位直接删节点（display:none 会留下卡片外壳，站点导航也仍会走到它）
-// 推荐位只在没有文字时才删：有文字的推荐卡是正常内容
+// 广告与空推荐位只打标，由 CSS 隐藏（见 data-zhihu-ad）。
+// 不能 remove：节点在知乎 React 树里，外部删除后站点卸载/重排会抛 NotFoundError。
 const RECOMMEND = '.TopstoryItem-isRecommend';
+const AD_ATTR = 'data-zhihu-ad';
 const isAd = el => el.matches(C.S.ads) || (el.matches(RECOMMEND) && !el.textContent.trim());
 
-const removeAds = (root = document) => {
-    if (root.nodeType === 1 && isAd(root)) return root.remove();
+// 广告多半是卡片里的一个块，只藏块会留下外壳的横线和空白；向上找到卡片壳一起打标
+const markAd = el => {
+    el.setAttribute(AD_ATTR, '1');
+    if (el.matches(RECOMMEND)) return;
+    const shell = el.parentElement?.closest(SHELL_SEL);
+    if (shell) shell.setAttribute(AD_ATTR, '1');
+};
+
+const hideAds = (root = document) => {
+    if (root.nodeType === 1 && isAd(root)) return markAd(root);
     for (const el of root.querySelectorAll(`${C.S.ads}, ${RECOMMEND}`)) {
-        if (isAd(el)) el.remove();
+        if (isAd(el)) markAd(el);
     }
 };
 
@@ -982,7 +1000,7 @@ const flushNodes = () => {
 
     for (const n of nodes) {
         if (!n.isConnected) continue;
-        removeAds(n);
+        hideAds(n);
         if (!n.isConnected) continue;
         scanCards(n);
         // 内容插进已有卡片（懒加载、骨架屏补内容）时也要重新判定，避免外壳被判空后
@@ -1006,7 +1024,7 @@ const enqueueNodes = mutations => {
 const idle = fn => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 1200 }) : setTimeout(fn, 0));
 
 const maintain = () => idle(() => {
-    removeAds();
+    hideAds();
     scanCards();
 });
 
