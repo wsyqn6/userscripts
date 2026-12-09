@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IT之家解锁
 // @namespace    https://github.com/wsyqn6/userscripts
-// @version      2.5
+// @version      2.6
 // @description  解锁登录可见图片、移除广告、热榜集成到侧边栏、信息流全宽展示
 // @author       wsyqn6
 // @match        *://*.ithome.com/*
@@ -49,6 +49,8 @@ body.red #side_func a.sfa.rank:hover{background-color:#1a1a1a!important}
 #list .bl li .img{flex:0 0 min(280px,30vw)!important}
 #list .bl li .img img{width:100%!important;height:auto!important;border-radius:6px!important}
 #list .bl li .c{flex:1!important;min-width:0!important;margin:0!important}
+/* 站点的 detail.es5.min.js 会读 .content a.down_app，删除节点会让它抛错中断；只隐藏不删 */
+.down_app{display:none!important}
 /* 滚动后顶栏转为高透毛玻璃：保留可读性，同时让内容透出来 */
 #top.hide-bg{background:rgba(26,26,26,.72)!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 /* 回到顶部：白底圆形，hover 走站点主色 */
@@ -61,7 +63,7 @@ body.red #side_func a.sfa.rank:hover{background-color:#1a1a1a!important}
 
     const S = {
         rank: '#rank', sideFunc: '#side_func', comment: '.sfa.comment',
-        ads: '#down, .down_app, #login-guide-box',
+        ads: '#down, #login-guide-box',
         // 已知登录浮层类名，命中即删，最便宜的判定
         login: '[class*="login-guide" i], [class*="loginguide" i], [class*="login-pop" i], [class*="loginpop" i], [class*="login-modal" i], [class*="login-mask" i], [class*="login-layer" i], [class*="loginbox" i]'
     };
@@ -97,11 +99,13 @@ body.red #side_func a.sfa.rank:hover{background-color:#1a1a1a!important}
     // 几何兜底：只认浮层定位 + 右上角小尺寸，且文案含登录
     const killByGeometry = el => {
         if (el.nodeType !== 1 || !el.isConnected) return;
+        // 文案判定最便宜，先过一遍再取样式和布局，避免首屏逐个强制回流
+        if (!/登录|注册/.test(el.textContent)) return;
         const cs = getComputedStyle(el);
         if (cs.position !== 'fixed' && cs.position !== 'absolute') return;
         const r = el.getBoundingClientRect();
         if (!r.width || r.top > 160 || r.right < innerWidth - 220 || r.width > 360 || r.height > 360) return;
-        if (/登录|注册|快捷登录|立即登录/.test(el.textContent)) el.remove();
+        el.remove();
     };
 
     // ---------- 登录图片解锁 ----------
@@ -149,7 +153,8 @@ body.red #side_func a.sfa.rank:hover{background-color:#1a1a1a!important}
         const spans = root.matches('.img-placeholder') ? [root] : [...root.querySelectorAll('.img-placeholder')];
         for (const span of spans) {
             const url = decodeImgUrl(span.getAttribute('data-s'));
-            if (!url || !/^https?:\/\//i.test(url)) continue;
+            // 解不出地址就删掉空占位，避免正文留下只有空标签的空白行
+            if (!url || !/^https?:\/\//i.test(url)) { span.remove(); continue; }
             const img = document.createElement('img');
             img.src = url;
             img.style.cssText = 'max-height:320px;max-width:100%;width:auto;height:auto;border-radius:8px;margin:8px 0;cursor:zoom-in;display:block';
@@ -273,11 +278,12 @@ body.red #side_func a.sfa.rank:hover{background-color:#1a1a1a!important}
             if (queue.length && !timer) timer = setTimeout(flush, 16);
         }).observe(document.body, { childList: true, subtree: true });
 
+        // 这两项不依赖热榜容器，先做；否则 waitFor 超时时广告和侧栏会漏清
+        removeAds();
+        cleanSidebar();
         waitFor(
             () => document.querySelector(S.rank) && document.querySelector(S.sideFunc),
             () => {
-                removeAds();
-                cleanSidebar();
                 syncTopOffset();
                 // 热榜内容可能晚于容器就绪，超时就按已拿到的部分渲染
                 waitFor(
