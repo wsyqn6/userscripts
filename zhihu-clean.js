@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         知乎净化
 // @namespace    https://github.com/wsyqn6/userscripts
-// @version      3.15
+// @version      3.22
 // @description  宽屏布局与玻璃顶栏、7 种护眼主题、广告与商品卡屏蔽、导航精简、回到顶部、大图查看器左右键/按钮翻图、未展开显示回答时间、长列表性能优化、图片屏蔽（定宽占位胶囊，折叠与评论区同一套）、标签页标题低调化
 // @author       wsyqn6
 // @match        *://www.zhihu.com/*
@@ -54,15 +54,36 @@ const IMG_UI_SEL = IMG_UI_PARTS.join(',');
 
 // ==================== CSS 样式 ====================
 const CSS = `
-/* 主列宽屏 */
-.Topstory-mainColumn,.Question-mainColumn,.SearchMain,.ContentLayout-mainColumn,.Profile-mainColumn,.CollectionsDetailPage-mainColumn{width:calc(100% - 40px)!important;max-width:1400px!important;margin:0 auto!important;float:none!important}
+/* 宽屏：隐藏的右栏仍预留 --right-sidebar-width:320px，先归零。
+   主列宽度由知乎 CSS-in-JS 用 calc(var(--container-main-column-width) + 2*padding)
+   写死且带 !important，直接覆盖 width 盖不过；只改变量才能铺满，原生左右 padding 得以保留。
+   两个变量必须配套改（--container-width 由主列宽 + padding + 右栏宽组成），否则容器与主列错位。
+   视口宽用 JS 写入的 --zw-vw（documentElement.clientWidth，不含滚动条）：
+   知乎原生用 100vw（含滚动条），隐藏侧栏后固定宽度会溢出、被 overflow 裁掉右侧，
+   造成左 40 / 右 25 的错位。改用实测宽后左右严格对称 */
+:root{
+    --zw-vw:100vw;
+    --right-sidebar-width:0px!important;
+    --container-main-column-width:calc(min(1400px,var(--zw-vw) - 80px) - 2 * var(--container-main-column-padding-x))!important;
+    --container-width:calc(var(--container-main-column-width) + 2 * var(--container-main-column-padding-x))!important
+}
+/* 旧版页面兜底 */
+.SearchMain,.ContentLayout-mainColumn,.Profile-mainColumn,.CollectionsDetailPage-mainColumn{width:calc(100% - 40px)!important;max-width:1400px!important;margin:0 auto!important;float:none!important}
 /* 隐藏侧边栏及广告区域 */
 .Topstory-sideColumn,.Question-sideColumn,.ContentLayout-sideColumn,.Profile-sideColumn,.Search-sideColumn,.KanshanCornerButton,.CornerButton,.GlobalSideBar,[data-za-detail-view-path-module="RightSideBar"],.Card.QuestionHeaderTopicMeta,.Post-Row-Content-right,.Pc-Business-Card-PcTopFeedBanner,.WriteArea,.TopstoryItem-isRecommend:empty,.Search-container > div:not(.SearchMain){display:none!important}
+/* 新版侧栏：类名是哈希会变（左侧 css-txb60n / 右侧 css-18888ld），按内部结构锚定。
+   左侧栏按固定入口 href；右侧 sticky 栏按内部稳定类 .GlobalSideBar-creator，
+   且用 style*=sticky 锁定到最外层容器，避免命中里面的子卡片 */
+aside:has(a[href$="/column-square"]):has(a[href$="/ring-feeds"]){display:none!important}
+div[style*="sticky"]:has(.GlobalSideBar-creator){display:none!important}
 /* 防止未隐藏宽元素导致水平滚动条 */
 body{overflow-x:hidden!important}
 /* 容器宽屏 */
 .Topstory-container,.Question-main,.Search-container,.ContentLayout,.CollectionsDetailPage,.Post-Row-Content-left{width:100%!important;max-width:1400px!important;margin:0 auto!important}
 .Post-Row-Content-left{max-width:1000px!important}
+/* 首页卡片横向内边距：宽屏铺满后原生 padding 只有上下 20px，主题下卡片底色与页面底色不同，
+   标题和回答会紧贴卡片边缘显得像没边距；左右各补 20px 与上下一致 */
+.TopstoryItem{padding-left:20px!important;padding-right:20px!important;box-sizing:border-box!important}
 /* 回答项宽屏：保留底间距，避免相邻卡片压住下边框与阅读全文按钮 */
 .List-item,.AnswerItem{width:100%!important;max-width:none!important;margin:0 0 10px!important;box-sizing:border-box!important}
 /* 列表容器及头部对齐修复 */
@@ -72,12 +93,13 @@ body{overflow-x:hidden!important}
 /* 问题页回答列表容器溢出修复 */
 .ListShortcut .List>div{width:100%!important}
 .ListShortcut .List>div>div[role="list"]{width:100%!important;max-width:none!important;padding:0!important;box-sizing:border-box!important}
-/* 玻璃顶栏 */
-.AppHeader{position:fixed!important;top:0!important;left:0!important;right:0!important;background:var(--h)!important;box-shadow:0 1px 3px rgba(0,0,0,0.08)!important;border-bottom:1px solid var(--bd)!important;transition:transform 0.35s cubic-bezier(0.4,0,0.2,1)!important;z-index:1000!important}
-html[data-theme="dark"] .AppHeader{box-shadow:0 1px 3px rgba(0,0,0,0.25)!important}
-.AppHeader.header--hidden{transform:translate3d(0,-100%,0)!important}
-/* 页面基础样式 */
-body{padding-top:52px!important;background-color:var(--bg)!important;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+/* 玻璃顶栏：新版顶栏类名换成 LeanAppHeaderBar / AppHeader，按语义 role=banner 锚定；
+   原生外层容器已是 fixed，把 header 本身固定后外层高度归零，滚动隐藏时不会残留遮挡层 */
+header[role="banner"]{position:fixed!important;top:0!important;left:0!important;right:0!important;background:var(--h)!important;box-shadow:0 1px 3px rgba(0,0,0,0.08)!important;border-bottom:1px solid var(--bd)!important;transition:transform 0.35s cubic-bezier(0.4,0,0.2,1)!important;z-index:1000!important}
+html[data-theme="dark"] header[role="banner"]{box-shadow:0 1px 3px rgba(0,0,0,0.25)!important}
+header[role="banner"].header--hidden{transform:translate3d(0,-100%,0)!important}
+/* 页面基础样式：新版页面已自留顶栏占位，不再额外加 padding-top */
+body{background-color:var(--bg)!important;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 .Post-content{margin-top:0!important}
 /* 内容可读性优化 */
 .RichContent-inner{color:var(--tx)!important;line-height:1.75!important}
@@ -96,7 +118,7 @@ div.CommentContent,.CommentItemV2 .UserLink-link{color:var(--tx)!important}
 /* 回答选中状态下边框修复 */
 .AnswerItem.is-selected{border-bottom-width:2px!important;border-bottom-style:solid!important;border-bottom-color:var(--ac)!important}
 /* 自定义发布时间：不插 DOM 节点，answers 卡由 React 管理，属性 + ::before 不参与子节点对账 */
-.AnswerItem[data-zhihu-time]::before{content:attr(data-zhihu-time);font-size:13px;color:var(--ac)!important;margin-top:4px;margin-bottom:8px;padding:4px 0;border-bottom:1px solid var(--bd)!important;display:block;clear:both}
+html[data-time-api] .AnswerItem[data-zhihu-time]::before{content:attr(data-zhihu-time);font-size:13px;color:var(--ac)!important;margin-top:4px;margin-bottom:8px;padding:4px 0;border-bottom:1px solid var(--bd)!important;display:block;clear:both}
 /* 文章标签 */
 .article-tag{display:inline-block;margin-left:8px;padding:1px 6px;font-size:11px;font-weight:500;color:var(--lk)!important;background:var(--hl)!important;border-radius:3px;vertical-align:middle}
 /* 主题切换器 */
@@ -261,11 +283,11 @@ html[data-hide-ecommerce] [data-zhihu-empty]{display:none!important}
 /* 精简导航（可开关）：知乎顶栏类名是 CSS-in-JS 哈希，改按 href 白名单保留
    关注 / 推荐 / 热榜 / 消息，其余入口（专栏、圈子、AI Works、故事、直答、私信、
    创作中心）与多余分隔块全部隐藏 */
-html[data-hide-nav] .AppHeader nav > a:not([href$="/follow"]):not([href$="/hot"]):not([href$="zhihu.com/"]),
-html[data-hide-nav] .AppHeader nav > :not(a),
-html[data-hide-nav] .AppHeader a[href*="zhida.zhihu.com"],
-html[data-hide-nav] .AppHeader [href$="/messages"],
-html[data-hide-nav] .AppHeader a[href$="/creator"]:not(.AppHeader-profileMenu a){display:none!important}
+html[data-hide-nav] header[role="banner"] nav > a:not([href$="/follow"]):not([href$="/hot"]):not([href$="zhihu.com/"]),
+html[data-hide-nav] header[role="banner"] nav > :not(a),
+html[data-hide-nav] header[role="banner"] a[href*="zhida.zhihu.com"],
+html[data-hide-nav] header[role="banner"] [href$="/messages"],
+html[data-hide-nav] header[role="banner"] a[href$="/creator"]{display:none!important}
 /* 问题头宽屏 */
 .QuestionHeader-content{width:100%!important;max-width:none!important;padding:16px 0!important}
 .QuestionHeader-main{flex:1!important;min-width:0!important}
@@ -352,7 +374,7 @@ const setTheme = k => {
         if (key === 'n' || key === 'g') continue;          // n=名称 g=分组，不是颜色变量
         r.style.setProperty(`--${key === 'hd' ? 'h' : key}`, t[key]);
     }
-    t.g === 'dark' ? r.setAttribute('data-theme', 'dark') : r.removeAttribute('data-theme');
+    t.g === 'dark' ? r.setAttribute('data-theme', 'dark') : r.setAttribute('data-theme', 'light');
     localStorage.setItem(STORAGE_KEY, k);
     document.querySelectorAll('.theme-chip').forEach(i => i.classList.toggle('active', i.dataset.theme === k));
     showThemeGroup(t.g);
@@ -512,12 +534,15 @@ const createBackToTop = () => {
 };
 
 const initScrollEffects = () => {
-    const header = document.querySelector('.AppHeader');
+    // 顶栏按 role 锚定（新版是 LeanAppHeaderBar，旧页仍是 AppHeader）；
+    // SPA 路由可能替换顶栏节点，滚动时发现断连再重新取一次
+    let header = document.querySelector('header[role="banner"]');
     backTopBtn = createBackToTop();
     let lastY = window.scrollY, hidden = false, upDist = 0, shownTop = false;
 
     const update = throttle(() => {
         const cy = window.scrollY, delta = lastY - cy;
+        if (!header || !header.isConnected) header = document.querySelector('header[role="banner"]');
 
         // 回到顶部按钮：单向阈值，避免滚动中反复切换
         const shouldShowTop = cy > C.TOP_SHOW;
@@ -1075,17 +1100,23 @@ const cleanup = () => {
     stageEl = null;
     counterEl = null;
     window.removeEventListener('blur', onWindowBlur);
+    window.removeEventListener('resize', syncViewportWidth);
     if (_pushState) history.pushState = _pushState;
     if (_replaceState) history.replaceState = _replaceState;
 };
 
 // ==================== 初始化 ====================
+// 把不含滚动条的视口宽度写入 --zw-vw，避免 100vw 含滚动条导致宽屏错位
+const syncViewportWidth = () => document.documentElement.style.setProperty('--zw-vw', document.documentElement.clientWidth + 'px');
+
 const init = () => {
     // 注入 CSS 样式
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.appendChild(style);
-    
+    syncViewportWidth();
+    window.addEventListener('resize', syncViewportWidth, { passive: true });
+
     // 还原主题；无记录时也走一遍 setTheme，确保 CSS 变量就位
     const saved = localStorage.getItem(STORAGE_KEY);
     setTheme(C.THEMES[saved] ? saved : 'light');
