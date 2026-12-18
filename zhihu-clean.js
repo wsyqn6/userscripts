@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         知乎净化
 // @namespace    https://github.com/wsyqn6/userscripts
-// @version      3.22
+// @version      3.24
 // @description  宽屏布局与玻璃顶栏、7 种护眼主题、广告与商品卡屏蔽、导航精简、回到顶部、大图查看器左右键/按钮翻图、未展开显示回答时间、长列表性能优化、图片屏蔽（定宽占位胶囊，折叠与评论区同一套）、标签页标题低调化
 // @author       wsyqn6
 // @match        *://www.zhihu.com/*
@@ -81,9 +81,6 @@ body{overflow-x:hidden!important}
 /* 容器宽屏 */
 .Topstory-container,.Question-main,.Search-container,.ContentLayout,.CollectionsDetailPage,.Post-Row-Content-left{width:100%!important;max-width:1400px!important;margin:0 auto!important}
 .Post-Row-Content-left{max-width:1000px!important}
-/* 首页卡片横向内边距：宽屏铺满后原生 padding 只有上下 20px，主题下卡片底色与页面底色不同，
-   标题和回答会紧贴卡片边缘显得像没边距；左右各补 20px 与上下一致 */
-.TopstoryItem{padding-left:20px!important;padding-right:20px!important;box-sizing:border-box!important}
 /* 回答项宽屏：保留底间距，避免相邻卡片压住下边框与阅读全文按钮 */
 .List-item,.AnswerItem{width:100%!important;max-width:none!important;margin:0 0 10px!important;box-sizing:border-box!important}
 /* 列表容器及头部对齐修复 */
@@ -111,10 +108,13 @@ div.CommentContent,.CommentItemV2 .UserLink-link{color:var(--tx)!important}
 .RichContent-inner a:hover{border-bottom-color:var(--lk)!important}
 ::selection{background:var(--hl)!important}
 .Post-Title,.QuestionTitle{color:var(--ti)!important}
-/* 卡片样式 */
-.Card,.List-item,.AnswerItem,.ContentItem{background-color:var(--cd)!important;border-color:var(--bd)!important;transition:background-color 0.3s ease,border-color 0.3s ease!important}
-/* 取消回答展开后赞同栏底部固定 */
-.ContentItem-actions,[class*="ContentItem-actions"],.AnswerItem-toolbar{position:static!important;bottom:auto!important;z-index:auto!important}
+/* 卡片样式：内容区与页面同色（知乎原生为整页同色且卡片无横向内边距，异色会显得贴边）；
+   不做颜色过渡，避免切换主题时卡片与 body 短暂不同步 */
+.Card,.List-item,.AnswerItem,.ContentItem{background-color:var(--bg)!important;border-color:var(--bd)!important}
+/* 操作栏原生为白色（原用于吸底遮罩），取消吸底后与内容区统一 */
+.ContentItem-actions,[class*="ContentItem-actions"],.AnswerItem-toolbar{position:static!important;bottom:auto!important;z-index:auto!important;background-color:var(--bg)!important}
+/* 评论弹层：原生纯白底，主题下与页面同色 */
+.CommentListModal>div:has(>.Modal-content){background-color:var(--bg)!important;border-color:var(--bd)!important}
 /* 回答选中状态下边框修复 */
 .AnswerItem.is-selected{border-bottom-width:2px!important;border-bottom-style:solid!important;border-bottom-color:var(--ac)!important}
 /* 自定义发布时间：不插 DOM 节点，answers 卡由 React 管理，属性 + ::before 不参与子节点对账 */
