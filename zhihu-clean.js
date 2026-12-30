@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         知乎净化
 // @namespace    https://github.com/wsyqn6/userscripts
-// @version      3.24
+// @version      3.26
 // @description  宽屏布局与玻璃顶栏、7 种护眼主题、广告与商品卡屏蔽、导航精简、回到顶部、大图查看器左右键/按钮翻图、未展开显示回答时间、长列表性能优化、图片屏蔽（定宽占位胶囊，折叠与评论区同一套）、标签页标题低调化
 // @author       wsyqn6
 // @match        *://www.zhihu.com/*
@@ -15,7 +15,7 @@
 
 // ==================== 配置常量 ====================
 const C = {
-    MAX_CACHE: 100, HEADER_HIDE: 100, HEADER_SHOW: 160, THROTTLE: 100,
+    MAX_CACHE: 100, HEADER_HIDE: 100, HEADER_SHOW: 240, THROTTLE: 100,
     TOP_SHOW: 600, MAX_BATCH: 120,
     URL_DELAY: 500, SCROLL_DELAY: 800, INIT_DELAY: 1000, HOME_DELAY: 1500,
     S: {
@@ -70,7 +70,7 @@ const CSS = `
 /* 旧版页面兜底 */
 .SearchMain,.ContentLayout-mainColumn,.Profile-mainColumn,.CollectionsDetailPage-mainColumn{width:calc(100% - 40px)!important;max-width:1400px!important;margin:0 auto!important;float:none!important}
 /* 隐藏侧边栏及广告区域 */
-.Topstory-sideColumn,.Question-sideColumn,.ContentLayout-sideColumn,.Profile-sideColumn,.Search-sideColumn,.KanshanCornerButton,.CornerButton,.GlobalSideBar,[data-za-detail-view-path-module="RightSideBar"],.Card.QuestionHeaderTopicMeta,.Post-Row-Content-right,.Pc-Business-Card-PcTopFeedBanner,.WriteArea,.TopstoryItem-isRecommend:empty,.Search-container > div:not(.SearchMain){display:none!important}
+.Topstory-sideColumn,.Question-sideColumn,.ContentLayout-sideColumn,.Profile-sideColumn,.Search-sideColumn,.KanshanCornerButton,.CornerButton,.GlobalSideBar,[data-za-detail-view-path-module="RightSideBar"],.Card.QuestionHeaderTopicMeta,.Post-Row-Content-right,.Pc-Business-Card-PcTopFeedBanner,.WriteArea,.TopstoryItem-isRecommend:empty,.Search-container > div:not(.SearchMain):not(:has(.SearchMain)){display:none!important}
 /* 新版侧栏：类名是哈希会变（左侧 css-txb60n / 右侧 css-18888ld），按内部结构锚定。
    左侧栏按固定入口 href；右侧 sticky 栏按内部稳定类 .GlobalSideBar-creator，
    且用 style*=sticky 锁定到最外层容器，避免命中里面的子卡片 */
